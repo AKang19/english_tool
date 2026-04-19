@@ -36,6 +36,15 @@ from app.schemas.review import (
     WeeklyStat,
 )
 from app.schemas.email import FileOut, SendEmailRequest
+from app.schemas.daily_note import (
+    AddVocabToWordbookRequest,
+    DailyCorrectionOut,
+    DailyMemoOut,
+    DailyNoteOut,
+    DailyNoteSummary,
+    DailyPhraseOut,
+    DailyVocabOut,
+)
 
 __all__ = [
     # Auth
@@ -53,4 +62,7 @@ __all__ = [
     "ReviewWordStat", "TimePeriodStats", "WeeklyStat",
     # Email
     "FileOut", "SendEmailRequest",
+    # Daily Note
+    "AddVocabToWordbookRequest", "DailyCorrectionOut", "DailyMemoOut", "DailyNoteOut",
+    "DailyNoteSummary", "DailyPhraseOut", "DailyVocabOut",
 ]

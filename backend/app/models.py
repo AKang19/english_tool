@@ -80,6 +80,77 @@ class ReviewLog(Base):
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class DailyNote(Base):
+    __tablename__ = "daily_notes"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    note_date: Mapped[str] = mapped_column(String(10), nullable=False)  # YYYY-MM-DD
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    raw_content: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    corrections: Mapped[list["DailyCorrection"]] = relationship("DailyCorrection", back_populates="note", cascade="all, delete-orphan", order_by="DailyCorrection.sort_order")
+    vocabs: Mapped[list["DailyVocab"]] = relationship("DailyVocab", back_populates="note", cascade="all, delete-orphan", order_by="DailyVocab.sort_order")
+    phrases: Mapped[list["DailyPhrase"]] = relationship("DailyPhrase", back_populates="note", cascade="all, delete-orphan", order_by="DailyPhrase.sort_order")
+    memos: Mapped[list["DailyMemo"]] = relationship("DailyMemo", back_populates="note", cascade="all, delete-orphan", order_by="DailyMemo.sort_order")
+
+
+class DailyCorrection(Base):
+    __tablename__ = "daily_corrections"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    note_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("daily_notes.id", ondelete="CASCADE"), nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    original: Mapped[str] = mapped_column(Text, nullable=False)
+    corrected: Mapped[str] = mapped_column(Text, nullable=False)
+    explanation: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    note: Mapped["DailyNote"] = relationship("DailyNote", back_populates="corrections")
+
+
+class DailyVocab(Base):
+    __tablename__ = "daily_vocabs"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    note_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("daily_notes.id", ondelete="CASCADE"), nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    word: Mapped[str] = mapped_column(String(255), nullable=False)
+    chinese: Mapped[str | None] = mapped_column(Text, nullable=True)
+    example: Mapped[str | None] = mapped_column(Text, nullable=True)
+    kk_phonetic: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    mnemonic_sentence: Mapped[str | None] = mapped_column(Text, nullable=True)
+    mnemonic_story: Mapped[str | None] = mapped_column(Text, nullable=True)
+    added_to_wordbook: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+
+    note: Mapped["DailyNote"] = relationship("DailyNote", back_populates="vocabs")
+
+
+class DailyPhrase(Base):
+    __tablename__ = "daily_phrases"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    note_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("daily_notes.id", ondelete="CASCADE"), nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    phrase: Mapped[str] = mapped_column(Text, nullable=False)
+    chinese: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    note: Mapped["DailyNote"] = relationship("DailyNote", back_populates="phrases")
+
+
+class DailyMemo(Base):
+    __tablename__ = "daily_memos"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    note_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("daily_notes.id", ondelete="CASCADE"), nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+
+    note: Mapped["DailyNote"] = relationship("DailyNote", back_populates="memos")
+
+
 class GeneratedFile(Base):
     __tablename__ = "generated_files"
 

@@ -330,4 +330,99 @@ export async function sendEmail(data: {
   await api.post("/send-email", data);
 }
 
+// --- Daily Notes ---
+
+export interface DailyCorrection {
+  id: string;
+  sort_order: number;
+  original: string;
+  corrected: string;
+  explanation: string | null;
+}
+
+export interface DailyVocab {
+  id: string;
+  sort_order: number;
+  word: string;
+  chinese: string | null;
+  example: string | null;
+  kk_phonetic: string | null;
+  mnemonic_sentence: string | null;
+  mnemonic_story: string | null;
+  added_to_wordbook: boolean;
+}
+
+export interface DailyPhrase {
+  id: string;
+  sort_order: number;
+  phrase: string;
+  chinese: string | null;
+}
+
+export interface DailyMemo {
+  id: string;
+  sort_order: number;
+  content: string;
+}
+
+export interface DailyNoteSummary {
+  id: string;
+  note_date: string;
+  title: string;
+  filename: string;
+  created_at: string;
+  correction_count: number;
+  vocab_count: number;
+  phrase_count: number;
+  memo_count: number;
+}
+
+export interface DailyNote {
+  id: string;
+  note_date: string;
+  title: string;
+  filename: string;
+  created_at: string;
+  updated_at: string;
+  corrections: DailyCorrection[];
+  vocabs: DailyVocab[];
+  phrases: DailyPhrase[];
+  memos: DailyMemo[];
+}
+
+export async function uploadDailyNote(
+  file: File,
+  opts: { note_date?: string; title?: string; overwrite?: boolean } = {}
+): Promise<DailyNote> {
+  const formData = new FormData();
+  formData.append("file", file);
+  if (opts.note_date) formData.append("note_date", opts.note_date);
+  if (opts.title) formData.append("title", opts.title);
+  if (opts.overwrite) formData.append("overwrite", "true");
+  const res = await api.post("/daily-notes/upload", formData);
+  return res.data;
+}
+
+export async function listDailyNotes(params?: { date_from?: string; date_to?: string }): Promise<DailyNoteSummary[]> {
+  const res = await api.get("/daily-notes", { params });
+  return res.data;
+}
+
+export async function getDailyNote(id: string): Promise<DailyNote> {
+  const res = await api.get(`/daily-notes/${id}`);
+  return res.data;
+}
+
+export async function deleteDailyNote(id: string): Promise<void> {
+  await api.delete(`/daily-notes/${id}`);
+}
+
+export async function addVocabToWordbook(
+  vocabId: string,
+  data: { word_group_id?: string; new_group_title?: string; new_group_saved_date?: string }
+): Promise<{ ok: boolean; group_id: string }> {
+  const res = await api.post(`/daily-notes/vocabs/${vocabId}/add-to-wordbook`, data);
+  return res.data;
+}
+
 export default api;
