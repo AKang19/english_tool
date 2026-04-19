@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Alert,
   Button,
@@ -29,6 +29,8 @@ import {
   RobotOutlined,
 } from "@ant-design/icons";
 import dayjs, { type Dayjs } from "dayjs";
+import { DiffView } from "../components/DiffView";
+import { DAILY_PART_LABELS, QUIZ_RESULT_COLORS, QUIZ_RESULT_LABELS } from "../utils/labels";
 import {
   gradeQuiz,
   listCollections,
@@ -44,85 +46,11 @@ import {
 
 const { Title, Text, Paragraph } = Typography;
 
-const ITEM_TYPE_LABEL: Record<QuizItemType, string> = {
-  correction: "Part 1 · 用法更正",
-  vocab: "Part 2 · 字彙",
-  phrase: "Part 3 · 常見語句",
-};
+const ITEM_TYPE_LABEL = DAILY_PART_LABELS as Record<QuizItemType, string>;
+const RESULT_LABEL = QUIZ_RESULT_LABELS as Record<QuizResult, string>;
+const RESULT_COLOR = QUIZ_RESULT_COLORS as Record<QuizResult, string>;
 
-const RESULT_LABEL: Record<QuizResult, string> = {
-  correct: "答對",
-  wrong: "答錯",
-  unsure: "不確定",
-};
-
-const RESULT_COLOR: Record<QuizResult, string> = {
-  correct: "green",
-  wrong: "red",
-  unsure: "gold",
-};
-
-// ---------- Word-level diff (LCS) — duplicated from DailyNotesPage ----------
-
-type DiffToken = { type: "equal" | "added" | "removed"; text: string };
-
-function tokenize(s: string): string[] {
-  return s.match(/\w+|\s+|[^\w\s]+/g) ?? [];
-}
-
-function diffTokens(a: string[], b: string[]): DiffToken[] {
-  const m = a.length;
-  const n = b.length;
-  const dp: number[][] = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
-  for (let i = m - 1; i >= 0; i--) {
-    for (let j = n - 1; j >= 0; j--) {
-      if (a[i] === b[j]) dp[i][j] = dp[i + 1][j + 1] + 1;
-      else dp[i][j] = Math.max(dp[i + 1][j], dp[i][j + 1]);
-    }
-  }
-  const out: DiffToken[] = [];
-  let i = 0, j = 0;
-  while (i < m && j < n) {
-    if (a[i] === b[j]) { out.push({ type: "equal", text: a[i] }); i++; j++; }
-    else if (dp[i + 1][j] >= dp[i][j + 1]) { out.push({ type: "removed", text: a[i] }); i++; }
-    else { out.push({ type: "added", text: b[j] }); j++; }
-  }
-  while (i < m) out.push({ type: "removed", text: a[i++] });
-  while (j < n) out.push({ type: "added", text: b[j++] });
-  return out;
-}
-
-function DiffCompare({ left, right, leftLabel = "你寫的", rightLabel = "標準答案" }: { left: string; right: string; leftLabel?: string; rightLabel?: string }) {
-  const tokens = useMemo(() => diffTokens(tokenize(left), tokenize(right)), [left, right]);
-  return (
-    <div style={{ lineHeight: 1.8 }}>
-      <div style={{ marginBottom: 4 }}>
-        <Tag color="red">{leftLabel}</Tag>
-        <span style={{ marginLeft: 4 }}>
-          {tokens.map((t, idx) => {
-            if (t.type === "added") return null;
-            const style: React.CSSProperties = t.type === "removed"
-              ? { backgroundColor: "#ffccc7", textDecoration: "line-through", color: "#a8071a", padding: "0 2px", borderRadius: 2 }
-              : {};
-            return <span key={idx} style={style}>{t.text}</span>;
-          })}
-        </span>
-      </div>
-      <div>
-        <Tag color="green">{rightLabel}</Tag>
-        <span style={{ marginLeft: 4 }}>
-          {tokens.map((t, idx) => {
-            if (t.type === "removed") return null;
-            const style: React.CSSProperties = t.type === "added"
-              ? { backgroundColor: "#d9f7be", fontWeight: 600, color: "#135200", padding: "0 2px", borderRadius: 2 }
-              : {};
-            return <span key={idx} style={style}>{t.text}</span>;
-          })}
-        </span>
-      </div>
-    </div>
-  );
-}
+// Diff rendering lives in components/DiffView.tsx
 
 // ---------- Types ----------
 
@@ -597,7 +525,7 @@ export default function QuizPage() {
           {revealed && (
             <div style={{ marginTop: 24 }}>
               {isCorrection ? (
-                <DiffCompare left={userAnswer} right={revealed.expected} />
+                <DiffView left={userAnswer} right={revealed.expected} leftLabel="你寫的" rightLabel="標準答案" />
               ) : (
                 <Space direction="vertical" style={{ width: "100%" }}>
                   <Alert
@@ -678,7 +606,7 @@ export default function QuizPage() {
                     <Text type="secondary">題目：</Text>{a.question.prompt}
                   </Paragraph>
                   {a.question.item_type === "correction" ? (
-                    <DiffCompare left={a.user_answer || "（空）"} right={a.expected} />
+                    <DiffView left={a.user_answer || "（空）"} right={a.expected} leftLabel="你寫的" rightLabel="標準答案" />
                   ) : (
                     <>
                       <Paragraph style={{ marginBottom: 4 }}>

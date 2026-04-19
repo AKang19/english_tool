@@ -33,16 +33,20 @@ def _create_pdf(orientation: str = "P") -> FPDF:
     return pdf
 
 
+def download_response(content: bytes, filename: str, media_type: str) -> StreamingResponse:
+    """Wrap raw bytes as an attachment StreamingResponse with a UTF-8 filename."""
+    encoded = quote(filename)
+    return StreamingResponse(
+        io.BytesIO(content),
+        media_type=media_type,
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded}"},
+    )
+
+
 def _streaming_response(pdf: FPDF, filename: str) -> tuple[StreamingResponse, bytes]:
     """Return a StreamingResponse and the raw PDF bytes."""
     pdf_bytes = pdf.output()
-    encoded = quote(filename)
-    response = StreamingResponse(
-        io.BytesIO(pdf_bytes),
-        media_type="application/pdf",
-        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded}"},
-    )
-    return response, pdf_bytes
+    return download_response(pdf_bytes, filename, "application/pdf"), pdf_bytes
 
 
 # --- Shared Table Renderer ---

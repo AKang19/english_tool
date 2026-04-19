@@ -5,14 +5,13 @@ and hands it to one of these renderers, which assemble the file output.
 """
 from __future__ import annotations
 
-import io
 from collections import defaultdict
-from urllib.parse import quote
 
 from fastapi.responses import StreamingResponse
 from fpdf import FPDF
 
-from app.services.pdf_service import _create_pdf, _get_font_name, _render_table
+from app.services.export_service import build_csv_response
+from app.services.pdf_service import _create_pdf, _get_font_name, _render_table, download_response
 
 
 PART_LABELS: dict[str, str] = {
@@ -23,15 +22,6 @@ PART_LABELS: dict[str, str] = {
 }
 
 PART_ORDER = ["correction", "vocab", "phrase", "memo"]
-
-
-def _streaming(content: bytes, filename: str, media_type: str) -> StreamingResponse:
-    encoded = quote(filename)
-    return StreamingResponse(
-        io.BytesIO(content),
-        media_type=media_type,
-        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded}"},
-    )
 
 
 # ---------- CSV ----------
@@ -82,27 +72,18 @@ def build_csv(
     title_line: str,
 ) -> tuple[StreamingResponse, bytes]:
     rows: list[list[str]] = []
-
     if group_by == "date":
-        # Flatten everything, sort by date desc then by type order
         merged: list[tuple[str, dict]] = []
         for t in parts:
             for it in items_by_type.get(t, []):
                 merged.append((t, it))
         merged.sort(key=lambda x: (x[1].get("note_date", ""), PART_ORDER.index(x[0])), reverse=True)
-        for t, it in merged:
-            rows.append(_row_for(t, it))
-    else:  # group_by == "type"
+        rows = [_row_for(t, it) for t, it in merged]
+    else:
         for t in parts:
             for it in items_by_type.get(t, []):
                 rows.append(_row_for(t, it))
-
-    lines = [f'"{title_line}"', ""]
-    lines.append(",".join(f'"{h}"' for h in CSV_HEADERS))
-    for row in rows:
-        lines.append(",".join(f'"{(c or "").replace(chr(34), chr(34)+chr(34))}"' for c in row))
-    csv_bytes = ("\ufeff" + "\n".join(lines)).encode("utf-8")
-    return _streaming(csv_bytes, filename, "text/csv; charset=utf-8"), csv_bytes
+    return build_csv_response(CSV_HEADERS, rows, filename, title_line=title_line)
 
 
 # ---------- PDF ----------
@@ -188,4 +169,4 @@ def build_pdf(
             pdf.ln(4)
 
     pdf_bytes = pdf.output()
-    return _streaming(pdf_bytes, filename, "application/pdf"), pdf_bytes
+    return download_response(pdf_bytes, filename, "application/pdf"), pdf_bytes
