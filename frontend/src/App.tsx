@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Avatar, Button, Card, ConfigProvider, Layout, Menu, message, Spin, theme, Typography } from "antd";
-import { BookOutlined, FormOutlined, HistoryOutlined, LogoutOutlined, MailOutlined, SearchOutlined, SoundOutlined, UserOutlined } from "@ant-design/icons";
+import { BookOutlined, CalendarOutlined, FormOutlined, HistoryOutlined, LogoutOutlined, MailOutlined, SearchOutlined, SoundOutlined, UserOutlined } from "@ant-design/icons";
 import { GoogleLogin } from "@react-oauth/google";
 import zhTW from "antd/locale/zh_TW";
 import { useAuth } from "./auth";
@@ -10,12 +10,13 @@ import SearchPage from "./pages/SearchPage";
 import ArticlePage from "./pages/ArticlePage";
 import ReviewPage from "./pages/ReviewPage";
 import EmailPage from "./pages/EmailPage";
+import DailyNotesPage from "./pages/DailyNotesPage";
 
 const { Header, Content } = Layout;
 const { Title } = Typography;
 
-type PageKey = "create" | "history" | "search" | "article" | "review" | "email";
-const VALID_PAGES: PageKey[] = ["create", "history", "search", "article", "review", "email"];
+type PageKey = "create" | "history" | "search" | "article" | "review" | "email" | "daily";
+const VALID_PAGES: PageKey[] = ["create", "history", "search", "article", "review", "email", "daily"];
 
 function getPageFromHash(): PageKey {
   const hash = window.location.hash.replace("#/", "").split("?")[0];
@@ -99,6 +100,7 @@ function App() {
               { key: "search", icon: <SearchOutlined />, label: "搜尋單字" },
               { key: "article", icon: <SoundOutlined />, label: "文章生成" },
               { key: "review", icon: <FormOutlined />, label: "複習" },
+              { key: "daily", icon: <CalendarOutlined />, label: "每日筆記" },
               { key: "email", icon: <MailOutlined />, label: "寄信" },
             ]}
             style={{ flex: 1 }}
@@ -128,6 +130,7 @@ function App() {
           {page === "article" && <ArticlePage />}
           {page === "review" && <ReviewPage />}
           {page === "email" && <EmailPage />}
+          {page === "daily" && <DailyNotesPage />}
         </Content>
       </Layout>
     </ConfigProvider>
