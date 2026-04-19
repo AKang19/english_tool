@@ -43,6 +43,8 @@ import {
 } from "@ant-design/icons";
 import QuizPage from "./QuizPage";
 import { downloadBlob } from "../utils/download";
+import { DiffView } from "../components/DiffView";
+import { DAILY_PART_LABELS } from "../utils/labels";
 import dayjs, { type Dayjs } from "dayjs";
 import type { UploadProps } from "antd/es/upload";
 import {
@@ -80,67 +82,7 @@ import {
 const { Title, Text, Paragraph } = Typography;
 const { Dragger } = Upload;
 
-// ---------- Word-level diff (LCS) ----------
-
-type DiffToken = { type: "equal" | "added" | "removed"; text: string };
-
-function tokenize(s: string): string[] {
-  return s.match(/\w+|\s+|[^\w\s]+/g) ?? [];
-}
-
-function diffTokens(a: string[], b: string[]): DiffToken[] {
-  const m = a.length;
-  const n = b.length;
-  const dp: number[][] = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
-  for (let i = m - 1; i >= 0; i--) {
-    for (let j = n - 1; j >= 0; j--) {
-      if (a[i] === b[j]) dp[i][j] = dp[i + 1][j + 1] + 1;
-      else dp[i][j] = Math.max(dp[i + 1][j], dp[i][j + 1]);
-    }
-  }
-  const out: DiffToken[] = [];
-  let i = 0, j = 0;
-  while (i < m && j < n) {
-    if (a[i] === b[j]) { out.push({ type: "equal", text: a[i] }); i++; j++; }
-    else if (dp[i + 1][j] >= dp[i][j + 1]) { out.push({ type: "removed", text: a[i] }); i++; }
-    else { out.push({ type: "added", text: b[j] }); j++; }
-  }
-  while (i < m) out.push({ type: "removed", text: a[i++] });
-  while (j < n) out.push({ type: "added", text: b[j++] });
-  return out;
-}
-
-function DiffLine({ original, corrected }: { original: string; corrected: string }) {
-  const tokens = useMemo(() => diffTokens(tokenize(original), tokenize(corrected)), [original, corrected]);
-  return (
-    <div style={{ lineHeight: 1.8 }}>
-      <div style={{ marginBottom: 4 }}>
-        <Tag color="red">原句</Tag>
-        <span style={{ marginLeft: 4 }}>
-          {tokens.map((t, idx) => {
-            if (t.type === "added") return null;
-            const style: React.CSSProperties = t.type === "removed"
-              ? { backgroundColor: "#ffccc7", textDecoration: "line-through", color: "#a8071a", padding: "0 2px", borderRadius: 2 }
-              : {};
-            return <span key={idx} style={style}>{t.text}</span>;
-          })}
-        </span>
-      </div>
-      <div>
-        <Tag color="green">更正</Tag>
-        <span style={{ marginLeft: 4 }}>
-          {tokens.map((t, idx) => {
-            if (t.type === "removed") return null;
-            const style: React.CSSProperties = t.type === "added"
-              ? { backgroundColor: "#d9f7be", fontWeight: 600, color: "#135200", padding: "0 2px", borderRadius: 2 }
-              : {};
-            return <span key={idx} style={style}>{t.text}</span>;
-          })}
-        </span>
-      </div>
-    </div>
-  );
-}
+// Diff rendering lives in components/DiffView.tsx
 
 // ---------- Star button ----------
 
@@ -229,7 +171,7 @@ function CorrectionRow({
           onRemove={onRemoveFromCollection ? () => onRemoveFromCollection(item) : undefined}
         />
       </div>
-      <DiffLine original={item.original} corrected={item.corrected} />
+      <DiffView left={item.original} right={item.corrected} />
       {item.explanation && (
         <Paragraph type="secondary" style={{ marginTop: 8, marginBottom: 0, paddingLeft: 4 }}>
           💡 {item.explanation}
@@ -377,12 +319,7 @@ const SORT_STORAGE_KEY = "daily-notes-sort";
 const SORT_DIR_STORAGE_KEY = "daily-notes-sort-dir";
 const VIEW_MODE_STORAGE_KEY = "daily-notes-view-mode";
 
-const TYPE_LABEL: Record<DailyItemType, string> = {
-  correction: "Part 1 · 用法更正",
-  vocab: "Part 2 · 字彙整理",
-  phrase: "Part 3 · 常見語句",
-  memo: "Part 4 · 記下來的事項",
-};
+const TYPE_LABEL = DAILY_PART_LABELS as Record<DailyItemType, string>;
 
 export default function DailyNotesPage() {
   const [viewMode, setViewMode] = useState<ViewMode>(() => {

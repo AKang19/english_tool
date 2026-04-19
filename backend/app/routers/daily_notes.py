@@ -7,6 +7,8 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+# Note: filename parsing and file decoding helpers live in daily_note_service.
+
 from app.auth import get_current_user
 from app.database import get_db
 from app.models import (
@@ -30,25 +32,18 @@ from app.schemas import (
     StarToggleRequest,
     VocabWithContext,
 )
+from app.services.collection_service import delete_orphan_refs_for_note
 from app.services.daily_note_export_service import build_csv as export_build_csv, build_pdf as export_build_pdf
-from app.services.daily_note_service import normalize_tsv
+from app.services.daily_note_service import (
+    build_export_title_and_base,
+    decode_upload,
+    fetch_export_items,
+    normalize_tsv,
+    parse_tsv_filename,
+)
 from app.services.file_store import save_file
 
 router = APIRouter(prefix="/api/daily-notes", tags=["daily-notes"])
-
-FN_DATE_RE = re.compile(r"(\d{4}-\d{2}-\d{2})[_-]*(.*?)(?:\s*\(\d+\))?\.tsv$")
-
-
-def _parse_filename(filename: str) -> tuple[str | None, str]:
-    """Return (date or None, title)."""
-    m = FN_DATE_RE.search(filename)
-    if not m:
-        return None, filename.rsplit(".", 1)[0]
-    date = m.group(1)
-    title = (m.group(2) or "").strip()
-    if not title:
-        title = "每日筆記"
-    return date, title
 
 
 @router.post("/upload", response_model=DailyNoteOut)
@@ -64,16 +59,12 @@ async def upload_daily_note(
         raise HTTPException(status_code=400, detail="請上傳 .tsv 檔案")
 
     content = await file.read()
-    for encoding in ("utf-8-sig", "utf-8", "big5", "gbk"):
-        try:
-            raw_text = content.decode(encoding)
-            break
-        except (UnicodeDecodeError, LookupError):
-            continue
-    else:
-        raise HTTPException(status_code=400, detail="無法解析檔案編碼")
+    try:
+        raw_text = decode_upload(content)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
-    fn_date, fn_title = _parse_filename(file.filename)
+    fn_date, fn_title = parse_tsv_filename(file.filename)
     final_date = note_date or fn_date
     if not final_date or not re.match(r"^\d{4}-\d{2}-\d{2}$", final_date):
         raise HTTPException(status_code=400, detail="無法從檔名取得日期（YYYY-MM-DD），請手動指定")
@@ -95,7 +86,6 @@ async def upload_daily_note(
         raise HTTPException(status_code=500, detail=f"LLM 正規化失敗：{e}")
 
     if existing_note:
-        # Load children to clean up polymorphic collection refs
         loaded = await db.execute(
             select(DailyNote)
             .options(
@@ -107,19 +97,7 @@ async def upload_daily_note(
             .where(DailyNote.id == existing_note.id)
         )
         existing_full = loaded.scalar_one()
-        pairs = (
-            [("correction", c.id) for c in existing_full.corrections]
-            + [("vocab", v.id) for v in existing_full.vocabs]
-            + [("phrase", p.id) for p in existing_full.phrases]
-            + [("memo", m.id) for m in existing_full.memos]
-        )
-        if pairs:
-            from sqlalchemy import delete, tuple_
-            await db.execute(
-                delete(CollectionItem).where(
-                    tuple_(CollectionItem.item_type, CollectionItem.item_id).in_(pairs)
-                )
-            )
+        await delete_orphan_refs_for_note(db, existing_full)
         await db.delete(existing_full)
         await db.flush()
 
@@ -213,73 +191,16 @@ async def export_daily_notes(
     if not parts_list:
         raise HTTPException(status_code=400, detail="parts 至少要有一項")
 
-    member_ids_by_type: dict[str, set[uuid.UUID]] | None = None
-    if range_type == "collection":
-        if not collection_id:
-            raise HTTPException(status_code=400, detail="collection_id 必填")
-        from app.models import Collection
-        owns = await db.execute(
-            select(Collection.id).where(Collection.id == collection_id, Collection.user_id == user.id)
+    try:
+        items_by_type = await fetch_export_items(
+            db, user.id, parts_list, range_type, date_from, date_to, collection_id,
         )
-        if not owns.scalar_one_or_none():
-            raise HTTPException(status_code=404, detail="找不到收藏夾")
-        cm_r = await db.execute(
-            select(CollectionItem.item_type, CollectionItem.item_id)
-            .where(CollectionItem.collection_id == collection_id)
-        )
-        member_ids_by_type = {}
-        for it_type, it_id in cm_r.all():
-            member_ids_by_type.setdefault(it_type, set()).add(it_id)
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
-    items_by_type: dict[str, list[dict]] = {}
-    for t in parts_list:
-        model, _ = ITEM_MODELS[t]
-        stmt = (
-            select(model, DailyNote.id, DailyNote.note_date, DailyNote.title)
-            .join(DailyNote, model.note_id == DailyNote.id)
-            .where(DailyNote.user_id == user.id)
-            .order_by(DailyNote.note_date.desc(), model.sort_order.asc())
-        )
-        if range_type == "starred":
-            stmt = stmt.where(model.is_starred.is_(True))
-        elif range_type == "single_date":
-            if not date_from:
-                raise HTTPException(status_code=400, detail="single_date 需要 date_from")
-            stmt = stmt.where(DailyNote.note_date == date_from)
-        elif range_type == "date_range":
-            if date_from:
-                stmt = stmt.where(DailyNote.note_date >= date_from)
-            if date_to:
-                stmt = stmt.where(DailyNote.note_date <= date_to)
-        elif range_type == "collection":
-            ids = (member_ids_by_type or {}).get(t, set())
-            if not ids:
-                items_by_type[t] = []
-                continue
-            stmt = stmt.where(model.id.in_(ids))
-
-        result = await db.execute(stmt)
-        items: list[dict] = []
-        for item, _note_id, note_date, note_title in result.all():
-            d = {c.name: getattr(item, c.name) for c in item.__table__.columns}
-            d["note_date"] = note_date
-            d["note_title"] = note_title
-            items.append(d)
-        items_by_type[t] = items
-
-    range_desc = {
-        "all": "全部",
-        "starred": "星標",
-        "collection": "收藏夾",
-        "date_range": f"{date_from or ''} ~ {date_to or ''}",
-        "single_date": date_from or "",
-    }[range_type]
-    title_line = f"每日筆記匯出 · {range_desc}"
-    base = f"daily_notes_{range_type}"
-    if range_type == "single_date" and date_from:
-        base = f"daily_notes_{date_from}"
-    elif range_type == "date_range":
-        base = f"daily_notes_{date_from or 'start'}_{date_to or 'end'}"
+    title_line, base = build_export_title_and_base(range_type, date_from, date_to)
 
     if format == "csv":
         filename = f"{base}.csv"
@@ -334,22 +255,7 @@ async def delete_daily_note(
     note = result.scalar_one_or_none()
     if not note:
         raise HTTPException(status_code=404, detail="找不到筆記")
-
-    # Clean up collection_items that reference this note's children (polymorphic FK)
-    pairs = (
-        [("correction", c.id) for c in note.corrections]
-        + [("vocab", v.id) for v in note.vocabs]
-        + [("phrase", p.id) for p in note.phrases]
-        + [("memo", m.id) for m in note.memos]
-    )
-    if pairs:
-        from sqlalchemy import delete, tuple_
-        await db.execute(
-            delete(CollectionItem).where(
-                tuple_(CollectionItem.item_type, CollectionItem.item_id).in_(pairs)
-            )
-        )
-
+    await delete_orphan_refs_for_note(db, note)
     await db.delete(note)
     await db.commit()
     return {"ok": True}
