@@ -7,3 +7,5 @@ __pycache__/
 .claude/
 coverage/
 test-results/
+.DS_Store
+*.tsv
