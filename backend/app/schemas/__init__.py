@@ -57,6 +57,15 @@ from app.schemas.collection import (
     CollectionSummary,
     CollectionUpdate,
 )
+from app.schemas.quiz import (
+    QuizGradeRequest,
+    QuizGradeResponse,
+    QuizQuestion,
+    QuizRange,
+    QuizSampleRequest,
+    QuizSampleResponse,
+    QuizStatsOut,
+)
 
 __all__ = [
     # Auth
@@ -82,4 +91,7 @@ __all__ = [
     # Collection
     "AddItemRequest", "CollectionCreate", "CollectionItemSummary", "CollectionSummary",
     "CollectionUpdate",
+    # Quiz
+    "QuizGradeRequest", "QuizGradeResponse", "QuizQuestion", "QuizRange",
+    "QuizSampleRequest", "QuizSampleResponse", "QuizStatsOut",
 ]

@@ -28,6 +28,7 @@ import {
   CloseOutlined,
   DeleteOutlined,
   EditOutlined,
+  ExperimentOutlined,
   FolderAddOutlined,
   FolderOpenOutlined,
   InboxOutlined,
@@ -36,6 +37,7 @@ import {
   StarFilled,
   StarOutlined,
 } from "@ant-design/icons";
+import QuizPage from "./QuizPage";
 import dayjs, { type Dayjs } from "dayjs";
 import type { UploadProps } from "antd/es/upload";
 import {
@@ -361,7 +363,7 @@ function MemoRow({
 
 // ---------- Page ----------
 
-type ViewMode = "by-date" | "by-type" | "starred" | "collection" | "calendar";
+type ViewMode = "by-date" | "by-type" | "starred" | "collection" | "calendar" | "quiz";
 type SortKey = "upload_date" | "filename";
 type SortDir = "asc" | "desc";
 
@@ -379,7 +381,7 @@ const TYPE_LABEL: Record<DailyItemType, string> = {
 export default function DailyNotesPage() {
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
     const stored = localStorage.getItem(VIEW_MODE_STORAGE_KEY);
-    if (stored === "by-type" || stored === "starred" || stored === "collection" || stored === "calendar") return stored;
+    if (stored === "by-type" || stored === "starred" || stored === "collection" || stored === "calendar" || stored === "quiz") return stored;
     return "by-date";
   });
   const [activeType, setActiveType] = useState<DailyItemType>("correction");
@@ -1158,6 +1160,7 @@ export default function DailyNotesPage() {
             { key: "starred", label: <span><StarFilled style={{ color: "#faad14", marginRight: 4 }} />重點</span> },
             { key: "collection", label: <span><FolderOpenOutlined style={{ marginRight: 4 }} />收藏夾</span> },
             { key: "calendar", label: <span><CalendarOutlined style={{ marginRight: 4 }} />月曆</span> },
+            { key: "quiz", label: <span><ExperimentOutlined style={{ marginRight: 4 }} />測驗</span> },
           ]}
         />
       </div>
@@ -1167,6 +1170,11 @@ export default function DailyNotesPage() {
         {viewMode === "starred" && renderCrossList(true)}
         {viewMode === "collection" && renderCollectionsView()}
         {viewMode === "calendar" && renderCalendarView()}
+        {viewMode === "quiz" && (
+          <div style={{ height: "100%", overflowY: "auto", background: "#f5f5f5" }}>
+            <QuizPage />
+          </div>
+        )}
       </div>
 
       {/* Add-to-wordbook modal */}
