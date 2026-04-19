@@ -12,6 +12,7 @@ class DailyCorrectionOut(BaseModel):
     original: str
     corrected: str
     explanation: str | None = None
+    is_starred: bool = False
 
     model_config = {"from_attributes": True}
 
@@ -26,6 +27,7 @@ class DailyVocabOut(BaseModel):
     mnemonic_sentence: str | None = None
     mnemonic_story: str | None = None
     added_to_wordbook: bool = False
+    is_starred: bool = False
 
     model_config = {"from_attributes": True}
 
@@ -35,6 +37,7 @@ class DailyPhraseOut(BaseModel):
     sort_order: int
     phrase: str
     chinese: str | None = None
+    is_starred: bool = False
 
     model_config = {"from_attributes": True}
 
@@ -43,8 +46,39 @@ class DailyMemoOut(BaseModel):
     id: uuid.UUID
     sort_order: int
     content: str
+    is_starred: bool = False
 
     model_config = {"from_attributes": True}
+
+
+# Cross-day list items: include note context
+
+class CorrectionWithContext(DailyCorrectionOut):
+    note_id: uuid.UUID
+    note_date: str
+    note_title: str
+
+
+class VocabWithContext(DailyVocabOut):
+    note_id: uuid.UUID
+    note_date: str
+    note_title: str
+
+
+class PhraseWithContext(DailyPhraseOut):
+    note_id: uuid.UUID
+    note_date: str
+    note_title: str
+
+
+class MemoWithContext(DailyMemoOut):
+    note_id: uuid.UUID
+    note_date: str
+    note_title: str
+
+
+class StarToggleRequest(BaseModel):
+    is_starred: bool
 
 
 class DailyNoteSummary(BaseModel):

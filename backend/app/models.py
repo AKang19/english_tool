@@ -107,6 +107,7 @@ class DailyCorrection(Base):
     original: Mapped[str] = mapped_column(Text, nullable=False)
     corrected: Mapped[str] = mapped_column(Text, nullable=False)
     explanation: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_starred: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
     note: Mapped["DailyNote"] = relationship("DailyNote", back_populates="corrections")
 
@@ -124,6 +125,7 @@ class DailyVocab(Base):
     mnemonic_sentence: Mapped[str | None] = mapped_column(Text, nullable=True)
     mnemonic_story: Mapped[str | None] = mapped_column(Text, nullable=True)
     added_to_wordbook: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    is_starred: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
     note: Mapped["DailyNote"] = relationship("DailyNote", back_populates="vocabs")
 
@@ -136,6 +138,7 @@ class DailyPhrase(Base):
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
     phrase: Mapped[str] = mapped_column(Text, nullable=False)
     chinese: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_starred: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
     note: Mapped["DailyNote"] = relationship("DailyNote", back_populates="phrases")
 
@@ -147,8 +150,34 @@ class DailyMemo(Base):
     note_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("daily_notes.id", ondelete="CASCADE"), nullable=False)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
     content: Mapped[str] = mapped_column(Text, nullable=False)
+    is_starred: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
     note: Mapped["DailyNote"] = relationship("DailyNote", back_populates="memos")
+
+
+class Collection(Base):
+    __tablename__ = "collections"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    color: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    items: Mapped[list["CollectionItem"]] = relationship("CollectionItem", back_populates="collection", cascade="all, delete-orphan")
+
+
+class CollectionItem(Base):
+    __tablename__ = "collection_items"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    collection_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("collections.id", ondelete="CASCADE"), nullable=False)
+    item_type: Mapped[str] = mapped_column(String(16), nullable=False)  # correction / vocab / phrase / memo
+    item_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    added_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    collection: Mapped["Collection"] = relationship("Collection", back_populates="items")
 
 
 class GeneratedFile(Base):

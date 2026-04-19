@@ -338,6 +338,7 @@ export interface DailyCorrection {
   original: string;
   corrected: string;
   explanation: string | null;
+  is_starred: boolean;
 }
 
 export interface DailyVocab {
@@ -350,6 +351,7 @@ export interface DailyVocab {
   mnemonic_sentence: string | null;
   mnemonic_story: string | null;
   added_to_wordbook: boolean;
+  is_starred: boolean;
 }
 
 export interface DailyPhrase {
@@ -357,13 +359,28 @@ export interface DailyPhrase {
   sort_order: number;
   phrase: string;
   chinese: string | null;
+  is_starred: boolean;
 }
 
 export interface DailyMemo {
   id: string;
   sort_order: number;
   content: string;
+  is_starred: boolean;
 }
+
+export type DailyItemType = "correction" | "vocab" | "phrase" | "memo";
+
+export interface NoteContext {
+  note_id: string;
+  note_date: string;
+  note_title: string;
+}
+
+export type CorrectionWithContext = DailyCorrection & NoteContext;
+export type VocabWithContext = DailyVocab & NoteContext;
+export type PhraseWithContext = DailyPhrase & NoteContext;
+export type MemoWithContext = DailyMemo & NoteContext;
 
 export interface DailyNoteSummary {
   id: string;
@@ -422,6 +439,86 @@ export async function addVocabToWordbook(
   data: { word_group_id?: string; new_group_title?: string; new_group_saved_date?: string }
 ): Promise<{ ok: boolean; group_id: string }> {
   const res = await api.post(`/daily-notes/vocabs/${vocabId}/add-to-wordbook`, data);
+  return res.data;
+}
+
+export async function listItemsByType<T extends "correction" | "vocab" | "phrase" | "memo">(
+  type: T,
+  opts: { starredOnly?: boolean; q?: string; date_from?: string; date_to?: string } = {}
+): Promise<
+  T extends "correction" ? CorrectionWithContext[] :
+  T extends "vocab" ? VocabWithContext[] :
+  T extends "phrase" ? PhraseWithContext[] :
+  MemoWithContext[]
+> {
+  const res = await api.get(`/daily-notes/items/${type}`, {
+    params: {
+      starred_only: opts.starredOnly ?? false,
+      q: opts.q || undefined,
+      date_from: opts.date_from || undefined,
+      date_to: opts.date_to || undefined,
+    },
+  });
+  return res.data;
+}
+
+export async function toggleItemStar(
+  type: DailyItemType,
+  itemId: string,
+  isStarred: boolean
+): Promise<{ ok: boolean; is_starred: boolean }> {
+  const res = await api.patch(`/daily-notes/items/${type}/${itemId}/star`, { is_starred: isStarred });
+  return res.data;
+}
+
+// --- Collections ---
+
+export interface Collection {
+  id: string;
+  name: string;
+  color: string | null;
+  created_at: string;
+  item_count: number;
+}
+
+export async function listCollections(): Promise<Collection[]> {
+  const res = await api.get("/collections");
+  return res.data;
+}
+
+export async function createCollection(name: string, color?: string | null): Promise<Collection> {
+  const res = await api.post("/collections", { name, color });
+  return res.data;
+}
+
+export async function updateCollection(id: string, data: { name?: string; color?: string | null }): Promise<Collection> {
+  const res = await api.patch(`/collections/${id}`, data);
+  return res.data;
+}
+
+export async function deleteCollection(id: string): Promise<void> {
+  await api.delete(`/collections/${id}`);
+}
+
+export async function addItemToCollection(collectionId: string, itemType: DailyItemType, itemId: string): Promise<void> {
+  await api.post(`/collections/${collectionId}/items`, { item_type: itemType, item_id: itemId });
+}
+
+export async function removeItemFromCollection(collectionId: string, itemType: DailyItemType, itemId: string): Promise<void> {
+  await api.delete(`/collections/${collectionId}/items/${itemType}/${itemId}`);
+}
+
+export async function listCollectionItems<T extends "correction" | "vocab" | "phrase" | "memo">(
+  collectionId: string,
+  type: T,
+  q?: string
+): Promise<
+  T extends "correction" ? CorrectionWithContext[] :
+  T extends "vocab" ? VocabWithContext[] :
+  T extends "phrase" ? PhraseWithContext[] :
+  MemoWithContext[]
+> {
+  const res = await api.get(`/collections/${collectionId}/items/${type}`, { params: { q: q || undefined } });
   return res.data;
 }
 

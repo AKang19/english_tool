@@ -8,7 +8,7 @@ load_dotenv()
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.routers import article, auth, daily_notes, email, llm, review, words
+from app.routers import article, auth, collections, daily_notes, email, llm, review, words
 
 
 @asynccontextmanager
@@ -35,6 +35,7 @@ app.add_middleware(
 
 app.include_router(article.router)
 app.include_router(auth.router)
+app.include_router(collections.router)
 app.include_router(daily_notes.router)
 app.include_router(email.router)
 app.include_router(llm.router)

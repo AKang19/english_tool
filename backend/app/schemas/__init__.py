@@ -38,12 +38,24 @@ from app.schemas.review import (
 from app.schemas.email import FileOut, SendEmailRequest
 from app.schemas.daily_note import (
     AddVocabToWordbookRequest,
+    CorrectionWithContext,
     DailyCorrectionOut,
     DailyMemoOut,
     DailyNoteOut,
     DailyNoteSummary,
     DailyPhraseOut,
     DailyVocabOut,
+    MemoWithContext,
+    PhraseWithContext,
+    StarToggleRequest,
+    VocabWithContext,
+)
+from app.schemas.collection import (
+    AddItemRequest,
+    CollectionCreate,
+    CollectionItemSummary,
+    CollectionSummary,
+    CollectionUpdate,
 )
 
 __all__ = [
@@ -63,6 +75,11 @@ __all__ = [
     # Email
     "FileOut", "SendEmailRequest",
     # Daily Note
-    "AddVocabToWordbookRequest", "DailyCorrectionOut", "DailyMemoOut", "DailyNoteOut",
-    "DailyNoteSummary", "DailyPhraseOut", "DailyVocabOut",
+    "AddVocabToWordbookRequest", "CorrectionWithContext", "DailyCorrectionOut",
+    "DailyMemoOut", "DailyNoteOut", "DailyNoteSummary", "DailyPhraseOut",
+    "DailyVocabOut", "MemoWithContext", "PhraseWithContext", "StarToggleRequest",
+    "VocabWithContext",
+    # Collection
+    "AddItemRequest", "CollectionCreate", "CollectionItemSummary", "CollectionSummary",
+    "CollectionUpdate",
 ]

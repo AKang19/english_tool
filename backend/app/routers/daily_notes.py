@@ -3,13 +3,14 @@ import re
 import uuid
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, UploadFile
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.auth import get_current_user
 from app.database import get_db
 from app.models import (
+    CollectionItem,
     DailyCorrection,
     DailyMemo,
     DailyNote,
@@ -21,8 +22,13 @@ from app.models import (
 )
 from app.schemas import (
     AddVocabToWordbookRequest,
+    CorrectionWithContext,
     DailyNoteOut,
     DailyNoteSummary,
+    MemoWithContext,
+    PhraseWithContext,
+    StarToggleRequest,
+    VocabWithContext,
 )
 from app.services.daily_note_service import normalize_tsv
 
@@ -87,7 +93,32 @@ async def upload_daily_note(
         raise HTTPException(status_code=500, detail=f"LLM 正規化失敗：{e}")
 
     if existing_note:
-        await db.delete(existing_note)
+        # Load children to clean up polymorphic collection refs
+        loaded = await db.execute(
+            select(DailyNote)
+            .options(
+                selectinload(DailyNote.corrections),
+                selectinload(DailyNote.vocabs),
+                selectinload(DailyNote.phrases),
+                selectinload(DailyNote.memos),
+            )
+            .where(DailyNote.id == existing_note.id)
+        )
+        existing_full = loaded.scalar_one()
+        pairs = (
+            [("correction", c.id) for c in existing_full.corrections]
+            + [("vocab", v.id) for v in existing_full.vocabs]
+            + [("phrase", p.id) for p in existing_full.phrases]
+            + [("memo", m.id) for m in existing_full.memos]
+        )
+        if pairs:
+            from sqlalchemy import delete, tuple_
+            await db.execute(
+                delete(CollectionItem).where(
+                    tuple_(CollectionItem.item_type, CollectionItem.item_id).in_(pairs)
+                )
+            )
+        await db.delete(existing_full)
         await db.flush()
 
     note = DailyNote(
@@ -193,14 +224,119 @@ async def delete_daily_note(
     db: AsyncSession = Depends(get_db),
 ):
     result = await db.execute(
-        select(DailyNote).where(DailyNote.id == note_id, DailyNote.user_id == user.id)
+        select(DailyNote)
+        .options(
+            selectinload(DailyNote.corrections),
+            selectinload(DailyNote.vocabs),
+            selectinload(DailyNote.phrases),
+            selectinload(DailyNote.memos),
+        )
+        .where(DailyNote.id == note_id, DailyNote.user_id == user.id)
     )
     note = result.scalar_one_or_none()
     if not note:
         raise HTTPException(status_code=404, detail="找不到筆記")
+
+    # Clean up collection_items that reference this note's children (polymorphic FK)
+    pairs = (
+        [("correction", c.id) for c in note.corrections]
+        + [("vocab", v.id) for v in note.vocabs]
+        + [("phrase", p.id) for p in note.phrases]
+        + [("memo", m.id) for m in note.memos]
+    )
+    if pairs:
+        from sqlalchemy import delete, tuple_
+        await db.execute(
+            delete(CollectionItem).where(
+                tuple_(CollectionItem.item_type, CollectionItem.item_id).in_(pairs)
+            )
+        )
+
     await db.delete(note)
     await db.commit()
     return {"ok": True}
+
+
+# --- Cross-day item listing ---
+
+ITEM_MODELS = {
+    "correction": (DailyCorrection, CorrectionWithContext),
+    "vocab": (DailyVocab, VocabWithContext),
+    "phrase": (DailyPhrase, PhraseWithContext),
+    "memo": (DailyMemo, MemoWithContext),
+}
+
+
+SEARCH_COLUMNS = {
+    "correction": ("original", "corrected", "explanation"),
+    "vocab": ("word", "chinese", "example", "kk_phonetic", "mnemonic_sentence", "mnemonic_story"),
+    "phrase": ("phrase", "chinese"),
+    "memo": ("content",),
+}
+
+
+@router.get("/items/{item_type}")
+async def list_items_by_type(
+    item_type: str,
+    starred_only: bool = Query(False),
+    q: str | None = Query(None),
+    date_from: str | None = Query(None),
+    date_to: str | None = Query(None),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if item_type not in ITEM_MODELS:
+        raise HTTPException(status_code=400, detail="item_type 必須是 correction / vocab / phrase / memo")
+    model, schema = ITEM_MODELS[item_type]
+
+    stmt = (
+        select(model, DailyNote.id, DailyNote.note_date, DailyNote.title)
+        .join(DailyNote, model.note_id == DailyNote.id)
+        .where(DailyNote.user_id == user.id)
+        .order_by(DailyNote.note_date.desc(), model.sort_order.asc())
+    )
+    if starred_only:
+        stmt = stmt.where(model.is_starred.is_(True))
+    if date_from:
+        stmt = stmt.where(DailyNote.note_date >= date_from)
+    if date_to:
+        stmt = stmt.where(DailyNote.note_date <= date_to)
+    if q:
+        like = f"%{q}%"
+        cols = [getattr(model, c).ilike(like) for c in SEARCH_COLUMNS[item_type]]
+        stmt = stmt.where(or_(*cols))
+
+    result = await db.execute(stmt)
+    out = []
+    for item, note_id, note_date, note_title in result.all():
+        data = {c.name: getattr(item, c.name) for c in item.__table__.columns}
+        data["note_id"] = note_id
+        data["note_date"] = note_date
+        data["note_title"] = note_title
+        out.append(schema(**data))
+    return out
+
+
+@router.patch("/items/{item_type}/{item_id}/star")
+async def toggle_star(
+    item_type: str,
+    item_id: uuid.UUID,
+    payload: StarToggleRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if item_type not in ITEM_MODELS:
+        raise HTTPException(status_code=400, detail="item_type 必須是 correction / vocab / phrase / memo")
+    model, _ = ITEM_MODELS[item_type]
+    result = await db.execute(
+        select(model).join(DailyNote).where(model.id == item_id, DailyNote.user_id == user.id)
+    )
+    item = result.scalar_one_or_none()
+    if not item:
+        raise HTTPException(status_code=404, detail="找不到項目")
+    item.is_starred = payload.is_starred
+    await db.commit()
+    return {"ok": True, "is_starred": item.is_starred}
 
 
 @router.post("/vocabs/{vocab_id}/add-to-wordbook")
