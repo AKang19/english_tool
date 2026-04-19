@@ -59,3 +59,19 @@ class QuizStatsOut(BaseModel):
     wrong: int
     unsure: int
     last_attempt_at: datetime.datetime | None = None
+
+
+class QuizAttemptOut(BaseModel):
+    id: uuid.UUID
+    item_type: str
+    item_id: uuid.UUID
+    direction: str | None = None
+    prompt: str
+    expected_answer: str
+    user_answer: str
+    result: str
+    graded_by: str
+    llm_feedback: str | None = None
+    created_at: datetime.datetime
+
+    model_config = {"from_attributes": True}

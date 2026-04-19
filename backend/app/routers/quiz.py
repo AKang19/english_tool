@@ -19,6 +19,7 @@ from app.models import (
     User,
 )
 from app.schemas import (
+    QuizAttemptOut,
     QuizGradeRequest,
     QuizGradeResponse,
     QuizQuestion,
@@ -201,6 +202,36 @@ async def grade_quiz(
         expected=payload.expected,
         attempt_id=attempt.id,
     )
+
+
+@router.get("/attempts", response_model=list[QuizAttemptOut])
+async def list_attempts(
+    item_type: str | None = Query(None),
+    result: str | None = Query(None),
+    date_from: str | None = Query(None),
+    date_to: str | None = Query(None),
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    stmt = (
+        select(QuizAttempt)
+        .where(QuizAttempt.user_id == user.id)
+        .order_by(desc(QuizAttempt.created_at))
+        .limit(limit)
+        .offset(offset)
+    )
+    if item_type:
+        stmt = stmt.where(QuizAttempt.item_type == item_type)
+    if result:
+        stmt = stmt.where(QuizAttempt.result == result)
+    if date_from:
+        stmt = stmt.where(func.date(QuizAttempt.created_at) >= date_from)
+    if date_to:
+        stmt = stmt.where(func.date(QuizAttempt.created_at) <= date_to)
+    res = await db.execute(stmt)
+    return list(res.scalars().all())
 
 
 @router.get("/stats", response_model=QuizStatsOut)

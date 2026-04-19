@@ -584,4 +584,53 @@ export async function getQuizStats(itemType?: QuizItemType): Promise<QuizStats> 
   return res.data;
 }
 
+export interface QuizAttempt {
+  id: string;
+  item_type: QuizItemType;
+  item_id: string;
+  direction: QuizDirection | null;
+  prompt: string;
+  expected_answer: string;
+  user_answer: string;
+  result: QuizResult;
+  graded_by: QuizGradingMode;
+  llm_feedback: string | null;
+  created_at: string;
+}
+
+export async function listQuizAttempts(params: {
+  item_type?: QuizItemType;
+  result?: QuizResult;
+  date_from?: string;
+  date_to?: string;
+  limit?: number;
+  offset?: number;
+} = {}): Promise<QuizAttempt[]> {
+  const res = await api.get("/quiz/attempts", { params });
+  return res.data;
+}
+
+// --- Daily Notes export ---
+
+export type ExportFormat = "csv" | "pdf";
+export type ExportRangeType = "all" | "date_range" | "collection" | "starred" | "single_date";
+export type ExportGroupBy = "date" | "type";
+
+export async function exportDailyNotes(params: {
+  format: ExportFormat;
+  parts: string;
+  range_type: ExportRangeType;
+  date_from?: string;
+  date_to?: string;
+  collection_id?: string;
+  group_by: ExportGroupBy;
+}): Promise<{ blob: Blob; filename: string }> {
+  const res = await api.get("/daily-notes/export", { params, responseType: "blob" });
+  const cd = res.headers["content-disposition"] || "";
+  let filename = `daily_notes.${params.format}`;
+  const m = cd.match(/filename\*=UTF-8''([^;]+)/);
+  if (m) filename = decodeURIComponent(m[1]);
+  return { blob: new Blob([res.data]), filename };
+}
+
 export default api;

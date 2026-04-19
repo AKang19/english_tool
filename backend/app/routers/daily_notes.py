@@ -30,7 +30,9 @@ from app.schemas import (
     StarToggleRequest,
     VocabWithContext,
 )
+from app.services.daily_note_export_service import build_csv as export_build_csv, build_pdf as export_build_pdf
 from app.services.daily_note_service import normalize_tsv
+from app.services.file_store import save_file
 
 router = APIRouter(prefix="/api/daily-notes", tags=["daily-notes"])
 
@@ -193,6 +195,102 @@ async def list_daily_notes(
 
     result = await db.execute(stmt)
     return [DailyNoteSummary(**r._mapping) for r in result.all()]
+
+
+@router.get("/export")
+async def export_daily_notes(
+    format: str = Query(..., pattern="^(csv|pdf)$"),
+    parts: str = Query("correction,vocab,phrase,memo"),
+    range_type: str = Query("all", pattern="^(all|date_range|collection|starred|single_date)$"),
+    date_from: str | None = Query(None),
+    date_to: str | None = Query(None),
+    collection_id: uuid.UUID | None = Query(None),
+    group_by: str = Query("date", pattern="^(date|type)$"),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    parts_list = [p.strip() for p in parts.split(",") if p.strip() in ITEM_MODELS]
+    if not parts_list:
+        raise HTTPException(status_code=400, detail="parts 至少要有一項")
+
+    member_ids_by_type: dict[str, set[uuid.UUID]] | None = None
+    if range_type == "collection":
+        if not collection_id:
+            raise HTTPException(status_code=400, detail="collection_id 必填")
+        from app.models import Collection
+        owns = await db.execute(
+            select(Collection.id).where(Collection.id == collection_id, Collection.user_id == user.id)
+        )
+        if not owns.scalar_one_or_none():
+            raise HTTPException(status_code=404, detail="找不到收藏夾")
+        cm_r = await db.execute(
+            select(CollectionItem.item_type, CollectionItem.item_id)
+            .where(CollectionItem.collection_id == collection_id)
+        )
+        member_ids_by_type = {}
+        for it_type, it_id in cm_r.all():
+            member_ids_by_type.setdefault(it_type, set()).add(it_id)
+
+    items_by_type: dict[str, list[dict]] = {}
+    for t in parts_list:
+        model, _ = ITEM_MODELS[t]
+        stmt = (
+            select(model, DailyNote.id, DailyNote.note_date, DailyNote.title)
+            .join(DailyNote, model.note_id == DailyNote.id)
+            .where(DailyNote.user_id == user.id)
+            .order_by(DailyNote.note_date.desc(), model.sort_order.asc())
+        )
+        if range_type == "starred":
+            stmt = stmt.where(model.is_starred.is_(True))
+        elif range_type == "single_date":
+            if not date_from:
+                raise HTTPException(status_code=400, detail="single_date 需要 date_from")
+            stmt = stmt.where(DailyNote.note_date == date_from)
+        elif range_type == "date_range":
+            if date_from:
+                stmt = stmt.where(DailyNote.note_date >= date_from)
+            if date_to:
+                stmt = stmt.where(DailyNote.note_date <= date_to)
+        elif range_type == "collection":
+            ids = (member_ids_by_type or {}).get(t, set())
+            if not ids:
+                items_by_type[t] = []
+                continue
+            stmt = stmt.where(model.id.in_(ids))
+
+        result = await db.execute(stmt)
+        items: list[dict] = []
+        for item, _note_id, note_date, note_title in result.all():
+            d = {c.name: getattr(item, c.name) for c in item.__table__.columns}
+            d["note_date"] = note_date
+            d["note_title"] = note_title
+            items.append(d)
+        items_by_type[t] = items
+
+    range_desc = {
+        "all": "全部",
+        "starred": "星標",
+        "collection": "收藏夾",
+        "date_range": f"{date_from or ''} ~ {date_to or ''}",
+        "single_date": date_from or "",
+    }[range_type]
+    title_line = f"每日筆記匯出 · {range_desc}"
+    base = f"daily_notes_{range_type}"
+    if range_type == "single_date" and date_from:
+        base = f"daily_notes_{date_from}"
+    elif range_type == "date_range":
+        base = f"daily_notes_{date_from or 'start'}_{date_to or 'end'}"
+
+    if format == "csv":
+        filename = f"{base}.csv"
+        response, csv_bytes = export_build_csv(items_by_type, parts_list, group_by, filename, title_line)
+        await save_file(db, user.id, filename, "csv", csv_bytes)
+        return response
+    else:
+        filename = f"{base}.pdf"
+        response, pdf_bytes = export_build_pdf(items_by_type, parts_list, group_by, filename, title_line)
+        await save_file(db, user.id, filename, "pdf", pdf_bytes)
+        return response
 
 
 @router.get("/{note_id}", response_model=DailyNoteOut)

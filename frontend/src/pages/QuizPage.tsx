@@ -21,17 +21,22 @@ import {
 import {
   CheckOutlined,
   CloseOutlined,
+  EditOutlined,
+  HistoryOutlined,
+  PlayCircleOutlined,
   QuestionCircleOutlined,
   RedoOutlined,
+  RobotOutlined,
 } from "@ant-design/icons";
 import dayjs, { type Dayjs } from "dayjs";
 import {
   gradeQuiz,
   listCollections,
+  listQuizAttempts,
   sampleQuiz,
   type Collection,
+  type QuizAttempt,
   type QuizDirection,
-  type QuizGradingMode,
   type QuizItemType,
   type QuizQuestion,
   type QuizResult,
@@ -137,7 +142,6 @@ interface QuizConfig {
   rangeType: "all" | "starred" | "collection" | "date_range";
   collectionId: string | null;
   dateRange: [string, string] | null;
-  gradingMode: QuizGradingMode;
   direction: "random" | QuizDirection;
 }
 
@@ -147,13 +151,16 @@ const DEFAULT_CONFIG: QuizConfig = {
   rangeType: "all",
   collectionId: null,
   dateRange: null,
-  gradingMode: "self",
   direction: "random",
 };
 
 // ---------- Page ----------
 
+type View = "quiz" | "history";
+
 export default function QuizPage() {
+  const [view, setView] = useState<View>("quiz");
+
   const [mode, setMode] = useState<Mode>("config");
   const [config, setConfig] = useState<QuizConfig>(DEFAULT_CONFIG);
   const [collections, setCollections] = useState<Collection[]>([]);
@@ -162,13 +169,42 @@ export default function QuizPage() {
   const [questions, setQuestions] = useState<QuizQuestion[]>([]);
   const [index, setIndex] = useState(0);
   const [userAnswer, setUserAnswer] = useState("");
-  const [revealed, setRevealed] = useState<{ result: QuizResult; feedback: string | null; expected: string } | null>(null);
+  const [revealed, setRevealed] = useState<{ result: QuizResult; feedback: string | null; expected: string; gradedBy: "self" | "llm" } | null>(null);
   const [grading, setGrading] = useState(false);
   const [answers, setAnswers] = useState<QuizAnswer[]>([]);
+
+  // History state
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyAttempts, setHistoryAttempts] = useState<QuizAttempt[]>([]);
+  const [historyItemType, setHistoryItemType] = useState<QuizItemType | "all">("all");
+  const [historyResult, setHistoryResult] = useState<QuizResult | "all">("all");
+  const [historyDateRange, setHistoryDateRange] = useState<[string, string] | null>(null);
 
   useEffect(() => {
     listCollections().then(setCollections).catch(() => setCollections([]));
   }, []);
+
+  const fetchHistory = async () => {
+    setHistoryLoading(true);
+    try {
+      const attempts = await listQuizAttempts({
+        item_type: historyItemType === "all" ? undefined : historyItemType,
+        result: historyResult === "all" ? undefined : historyResult,
+        date_from: historyDateRange?.[0],
+        date_to: historyDateRange?.[1],
+        limit: 200,
+      });
+      setHistoryAttempts(attempts);
+    } catch {
+      message.error("載入紀錄失敗");
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (view === "history") fetchHistory();
+  }, [view, historyItemType, historyResult, historyDateRange]);
 
   const startQuiz = async () => {
     setLoadingQuestions(true);
@@ -220,7 +256,7 @@ export default function QuizPage() {
         user_answer: userAnswer,
         grading_mode: "llm",
       });
-      setRevealed({ result: res.result, feedback: res.feedback, expected: res.expected });
+      setRevealed({ result: res.result, feedback: res.feedback, expected: res.expected, gradedBy: "llm" });
     } catch (e: any) {
       message.error("評分失敗：" + (e?.response?.data?.detail || e.message));
     } finally {
@@ -230,7 +266,7 @@ export default function QuizPage() {
 
   const revealForSelf = () => {
     if (!currentQuestion) return;
-    setRevealed({ result: "unsure", feedback: null, expected: currentQuestion.expected });
+    setRevealed({ result: "unsure", feedback: null, expected: currentQuestion.expected, gradedBy: "self" });
   };
 
   const submitSelfGrade = async (selfResult: QuizResult) => {
@@ -293,10 +329,110 @@ export default function QuizPage() {
 
   // ---------- Renders ----------
 
+  // Top toggle (always visible)
+  const Toggle = (
+    <Space style={{ marginBottom: 16 }}>
+      <Button
+        type={view === "quiz" ? "primary" : "default"}
+        icon={<PlayCircleOutlined />}
+        onClick={() => setView("quiz")}
+      >新測驗</Button>
+      <Button
+        type={view === "history" ? "primary" : "default"}
+        icon={<HistoryOutlined />}
+        onClick={() => setView("history")}
+      >紀錄</Button>
+    </Space>
+  );
+
+  if (view === "history") {
+    const attempts = historyAttempts;
+    const total = attempts.length;
+    const correct = attempts.filter((a) => a.result === "correct").length;
+    const wrong = attempts.filter((a) => a.result === "wrong").length;
+    const unsure = attempts.filter((a) => a.result === "unsure").length;
+    const accuracy = total ? Math.round((correct / total) * 100) : 0;
+
+    return (
+      <div style={{ maxWidth: 1000, margin: "0 auto", padding: 24 }}>
+        <Title level={2}>測驗紀錄</Title>
+        {Toggle}
+        <Card style={{ marginBottom: 16 }}>
+          <Space size="large" style={{ width: "100%", justifyContent: "space-around" }}>
+            <Statistic title="總題數" value={total} />
+            <Statistic title="答對" value={correct} valueStyle={{ color: "#3f8600" }} />
+            <Statistic title="答錯" value={wrong} valueStyle={{ color: "#cf1322" }} />
+            <Statistic title="不確定" value={unsure} valueStyle={{ color: "#d4b106" }} />
+            <Statistic title="正確率" value={accuracy} suffix="%" />
+          </Space>
+        </Card>
+
+        <Card style={{ marginBottom: 16 }}>
+          <Space wrap>
+            <span>類型：</span>
+            <Radio.Group value={historyItemType} onChange={(e) => setHistoryItemType(e.target.value)}>
+              <Radio.Button value="all">全部</Radio.Button>
+              <Radio.Button value="correction">Part 1</Radio.Button>
+              <Radio.Button value="vocab">Part 2</Radio.Button>
+              <Radio.Button value="phrase">Part 3</Radio.Button>
+            </Radio.Group>
+            <span style={{ marginLeft: 12 }}>結果：</span>
+            <Radio.Group value={historyResult} onChange={(e) => setHistoryResult(e.target.value)}>
+              <Radio.Button value="all">全部</Radio.Button>
+              <Radio.Button value="correct">答對</Radio.Button>
+              <Radio.Button value="wrong">答錯</Radio.Button>
+              <Radio.Button value="unsure">不確定</Radio.Button>
+            </Radio.Group>
+            <DatePicker.RangePicker
+              value={historyDateRange ? [dayjs(historyDateRange[0]), dayjs(historyDateRange[1])] : null}
+              onChange={(dates: [Dayjs | null, Dayjs | null] | null) => {
+                if (dates && dates[0] && dates[1]) {
+                  setHistoryDateRange([dates[0].format("YYYY-MM-DD"), dates[1].format("YYYY-MM-DD")]);
+                } else {
+                  setHistoryDateRange(null);
+                }
+              }}
+            />
+          </Space>
+        </Card>
+
+        <Card title={`紀錄列表（${attempts.length}）`}>
+          {historyLoading ? <Spin /> : attempts.length === 0 ? <Empty description="無紀錄" /> : (
+            <Space direction="vertical" style={{ width: "100%" }} size="middle">
+              {attempts.map((a) => (
+                <Card key={a.id} size="small" type="inner" title={
+                  <Space wrap>
+                    <Tag color={RESULT_COLOR[a.result]}>{RESULT_LABEL[a.result]}</Tag>
+                    <Tag>{ITEM_TYPE_LABEL[a.item_type]}</Tag>
+                    <Tag color={a.graded_by === "llm" ? "blue" : "default"}>{a.graded_by === "llm" ? "AI 評分" : "自評"}</Tag>
+                    {a.direction && <Tag color="purple">{a.direction === "en_to_zh" ? "英→中" : "中→英"}</Tag>}
+                    <Text type="secondary" style={{ fontSize: 12 }}>{dayjs(a.created_at).format("YYYY-MM-DD HH:mm")}</Text>
+                  </Space>
+                }>
+                  <Paragraph style={{ marginBottom: 6 }}><Text type="secondary">題目：</Text>{a.prompt}</Paragraph>
+                  <Paragraph style={{ marginBottom: 4 }}>
+                    <Tag color="red">你寫的</Tag>{a.user_answer || <Text type="secondary">（空）</Text>}
+                  </Paragraph>
+                  <Paragraph style={{ marginBottom: a.llm_feedback ? 8 : 0 }}>
+                    <Tag color="green">標準</Tag>{a.expected_answer}
+                  </Paragraph>
+                  {a.llm_feedback && (
+                    <Alert type="info" message={<Space><Tag color="blue">AI 回饋</Tag></Space>} description={a.llm_feedback} />
+                  )}
+                </Card>
+              ))}
+            </Space>
+          )}
+        </Card>
+      </div>
+    );
+  }
+
   if (mode === "config") {
     return (
       <div style={{ maxWidth: 700, margin: "0 auto", padding: 24 }}>
         <Title level={2}>測驗</Title>
+        {Toggle}
         <Paragraph type="secondary">
           從每日筆記的內容隨機抽題並自我評分（或交給 AI 評分）。
         </Paragraph>
@@ -386,20 +522,9 @@ export default function QuizPage() {
             </Form.Item>
 
             <Form.Item label="評分方式">
-              <Radio.Group
-                value={config.gradingMode}
-                onChange={(e) => setConfig({ ...config, gradingMode: e.target.value })}
-              >
-                <Radio.Button value="self">自評</Radio.Button>
-                <Radio.Button value="llm">AI 評分</Radio.Button>
-              </Radio.Group>
-              <div style={{ marginTop: 4 }}>
-                <Text type="secondary" style={{ fontSize: 12 }}>
-                  {config.gradingMode === "self"
-                    ? "看完答案後自己選 ⭕❌🤔"
-                    : "AI 會比對你的答案和標準答案，給出評分與簡短回饋"}
-                </Text>
-              </div>
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                預設由 AI 評分；每題也可以選擇自評（直接看答案，自己給 ⭕❌）。
+              </Text>
             </Form.Item>
 
             <Button type="primary" size="large" onClick={startQuiz} loading={loadingQuestions} block>
@@ -444,16 +569,28 @@ export default function QuizPage() {
             style={{ fontSize: 16 }}
           />
 
-          {/* Buttons */}
-          {!revealed && config.gradingMode === "self" && (
-            <Button type="primary" size="large" onClick={revealForSelf} style={{ marginTop: 16 }} block>
-              看答案
-            </Button>
-          )}
-          {!revealed && config.gradingMode === "llm" && (
-            <Button type="primary" size="large" loading={grading} onClick={submitForLLM} style={{ marginTop: 16 }} block>
-              提交給 AI 評分
-            </Button>
+          {/* Buttons — AI is the default; user can switch to self-grade per question */}
+          {!revealed && (
+            <Space style={{ marginTop: 16, width: "100%" }} direction="vertical">
+              <Button
+                type="primary"
+                size="large"
+                icon={<RobotOutlined />}
+                loading={grading}
+                onClick={submitForLLM}
+                block
+              >
+                提交給 AI 評分
+              </Button>
+              <Button
+                size="large"
+                icon={<EditOutlined />}
+                onClick={revealForSelf}
+                block
+              >
+                我自己看答案（自評）
+              </Button>
+            </Space>
           )}
 
           {/* Revealed area */}
@@ -484,7 +621,7 @@ export default function QuizPage() {
               )}
 
               {/* Self-grading buttons */}
-              {config.gradingMode === "self" && !revealed.feedback && (
+              {revealed.gradedBy === "self" && (
                 <Space style={{ marginTop: 16, width: "100%", justifyContent: "center" }} size="large">
                   <Button danger size="large" icon={<CloseOutlined />} loading={grading} onClick={() => submitSelfGrade("wrong")}>答錯</Button>
                   <Button size="large" icon={<QuestionCircleOutlined />} loading={grading} onClick={() => submitSelfGrade("unsure")}>不確定</Button>
@@ -493,7 +630,7 @@ export default function QuizPage() {
               )}
 
               {/* LLM mode: just next */}
-              {config.gradingMode === "llm" && (
+              {revealed.gradedBy === "llm" && (
                 <Button type="primary" size="large" onClick={advanceAfterLLM} style={{ marginTop: 16 }} block>
                   下一題
                 </Button>

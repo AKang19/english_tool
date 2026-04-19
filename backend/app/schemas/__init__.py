@@ -58,6 +58,7 @@ from app.schemas.collection import (
     CollectionUpdate,
 )
 from app.schemas.quiz import (
+    QuizAttemptOut,
     QuizGradeRequest,
     QuizGradeResponse,
     QuizQuestion,
@@ -92,6 +93,6 @@ __all__ = [
     "AddItemRequest", "CollectionCreate", "CollectionItemSummary", "CollectionSummary",
     "CollectionUpdate",
     # Quiz
-    "QuizGradeRequest", "QuizGradeResponse", "QuizQuestion", "QuizRange",
-    "QuizSampleRequest", "QuizSampleResponse", "QuizStatsOut",
+    "QuizAttemptOut", "QuizGradeRequest", "QuizGradeResponse", "QuizQuestion",
+    "QuizRange", "QuizSampleRequest", "QuizSampleResponse", "QuizStatsOut",
 ]
