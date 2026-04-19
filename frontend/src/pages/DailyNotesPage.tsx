@@ -4,6 +4,7 @@ import {
   Button,
   Calendar,
   Card,
+  Checkbox,
   Collapse,
   DatePicker,
   Empty,
@@ -12,6 +13,8 @@ import {
   message,
   Modal,
   Popconfirm,
+  Radio,
+  Select,
   Space,
   Spin,
   Tabs,
@@ -27,7 +30,9 @@ import {
   CalendarOutlined,
   CloseOutlined,
   DeleteOutlined,
+  DownloadOutlined,
   EditOutlined,
+  ExperimentOutlined,
   FolderAddOutlined,
   FolderOpenOutlined,
   InboxOutlined,
@@ -36,12 +41,15 @@ import {
   StarFilled,
   StarOutlined,
 } from "@ant-design/icons";
+import QuizPage from "./QuizPage";
+import { downloadBlob } from "../utils/download";
 import dayjs, { type Dayjs } from "dayjs";
 import type { UploadProps } from "antd/es/upload";
 import {
   addItemToCollection,
   addVocabToWordbook,
   createCollection,
+  exportDailyNotes,
   deleteCollection,
   deleteDailyNote,
   getDailyNote,
@@ -361,7 +369,7 @@ function MemoRow({
 
 // ---------- Page ----------
 
-type ViewMode = "by-date" | "by-type" | "starred" | "collection" | "calendar";
+type ViewMode = "by-date" | "by-type" | "starred" | "collection" | "calendar" | "quiz";
 type SortKey = "upload_date" | "filename";
 type SortDir = "asc" | "desc";
 
@@ -379,7 +387,7 @@ const TYPE_LABEL: Record<DailyItemType, string> = {
 export default function DailyNotesPage() {
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
     const stored = localStorage.getItem(VIEW_MODE_STORAGE_KEY);
-    if (stored === "by-type" || stored === "starred" || stored === "collection" || stored === "calendar") return stored;
+    if (stored === "by-type" || stored === "starred" || stored === "collection" || stored === "calendar" || stored === "quiz") return stored;
     return "by-date";
   });
   const [activeType, setActiveType] = useState<DailyItemType>("correction");
@@ -416,6 +424,17 @@ export default function DailyNotesPage() {
   // add-to-collection modal (item to be added)
   const [collectionTargetItem, setCollectionTargetItem] = useState<{ type: DailyItemType; id: string; label: string } | null>(null);
   const [collectionModalNewName, setCollectionModalNewName] = useState("");
+
+  // Export modal
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportFormat, setExportFormat] = useState<"csv" | "pdf">("pdf");
+  const [exportRangeType, setExportRangeType] = useState<"all" | "date_range" | "single_date" | "collection" | "starred">("all");
+  const [exportDateRange, setExportDateRange] = useState<[string, string] | null>(null);
+  const [exportSingleDate, setExportSingleDate] = useState<string | null>(null);
+  const [exportCollectionId, setExportCollectionId] = useState<string | null>(null);
+  const [exportParts, setExportParts] = useState<DailyItemType[]>(["correction", "vocab", "phrase", "memo"]);
+  const [exportGroupBy, setExportGroupBy] = useState<"date" | "type">("date");
 
   // add-to-wordbook modal
   const [vocabForModal, setVocabForModal] = useState<DailyVocab | null>(null);
@@ -752,6 +771,45 @@ export default function DailyNotesPage() {
       fetchCollections();
     } catch {
       message.error("刪除失敗");
+    }
+  };
+
+  const handleExport = async () => {
+    if (exportParts.length === 0) {
+      message.warning("請至少選一個 Part");
+      return;
+    }
+    if (exportRangeType === "single_date" && !exportSingleDate) {
+      message.warning("請選擇日期");
+      return;
+    }
+    if (exportRangeType === "date_range" && !exportDateRange) {
+      message.warning("請選擇日期區間");
+      return;
+    }
+    if (exportRangeType === "collection" && !exportCollectionId) {
+      message.warning("請選擇收藏夾");
+      return;
+    }
+    setExporting(true);
+    try {
+      const { blob, filename } = await exportDailyNotes({
+        format: exportFormat,
+        parts: exportParts.join(","),
+        range_type: exportRangeType,
+        date_from: exportRangeType === "single_date" ? (exportSingleDate ?? undefined)
+          : exportRangeType === "date_range" ? (exportDateRange?.[0] ?? undefined) : undefined,
+        date_to: exportRangeType === "date_range" ? (exportDateRange?.[1] ?? undefined) : undefined,
+        collection_id: exportRangeType === "collection" ? (exportCollectionId ?? undefined) : undefined,
+        group_by: exportGroupBy,
+      });
+      downloadBlob(blob, filename);
+      message.success("匯出完成");
+      setExportOpen(false);
+    } catch (e: any) {
+      message.error("匯出失敗：" + (e?.response?.data?.detail || e.message));
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -1148,7 +1206,7 @@ export default function DailyNotesPage() {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "calc(100vh - 64px)", background: "#fff" }}>
-      <div style={{ borderBottom: "1px solid #f0f0f0", padding: "0 24px", background: "#fafafa" }}>
+      <div style={{ borderBottom: "1px solid #f0f0f0", padding: "0 24px", background: "#fafafa", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
         <Tabs
           activeKey={viewMode}
           onChange={(k) => changeViewMode(k as ViewMode)}
@@ -1158,8 +1216,11 @@ export default function DailyNotesPage() {
             { key: "starred", label: <span><StarFilled style={{ color: "#faad14", marginRight: 4 }} />重點</span> },
             { key: "collection", label: <span><FolderOpenOutlined style={{ marginRight: 4 }} />收藏夾</span> },
             { key: "calendar", label: <span><CalendarOutlined style={{ marginRight: 4 }} />月曆</span> },
+            { key: "quiz", label: <span><ExperimentOutlined style={{ marginRight: 4 }} />測驗</span> },
           ]}
+          style={{ flex: 1 }}
         />
+        <Button icon={<DownloadOutlined />} onClick={() => setExportOpen(true)}>匯出</Button>
       </div>
       <div style={{ flex: 1, overflow: "hidden" }}>
         {viewMode === "by-date" && renderByDate()}
@@ -1167,6 +1228,11 @@ export default function DailyNotesPage() {
         {viewMode === "starred" && renderCrossList(true)}
         {viewMode === "collection" && renderCollectionsView()}
         {viewMode === "calendar" && renderCalendarView()}
+        {viewMode === "quiz" && (
+          <div style={{ height: "100%", overflowY: "auto", background: "#f5f5f5" }}>
+            <QuizPage />
+          </div>
+        )}
       </div>
 
       {/* Add-to-wordbook modal */}
@@ -1202,6 +1268,109 @@ export default function DailyNotesPage() {
             value={newGroupTitle}
             onChange={(e) => { setNewGroupTitle(e.target.value); setSelectedGroupId(null); }}
           />
+        </Space>
+      </Modal>
+
+      {/* Export modal */}
+      <Modal
+        title="匯出每日筆記"
+        open={exportOpen}
+        onCancel={() => setExportOpen(false)}
+        onOk={handleExport}
+        okText="匯出"
+        cancelText="取消"
+        confirmLoading={exporting}
+        width={600}
+      >
+        <Space direction="vertical" style={{ width: "100%" }} size="middle">
+          <div>
+            <Text strong>格式</Text>
+            <div style={{ marginTop: 6 }}>
+              <Radio.Group value={exportFormat} onChange={(e) => setExportFormat(e.target.value)}>
+                <Radio.Button value="pdf">PDF</Radio.Button>
+                <Radio.Button value="csv">CSV</Radio.Button>
+              </Radio.Group>
+            </div>
+          </div>
+
+          <div>
+            <Text strong>範圍</Text>
+            <div style={{ marginTop: 6 }}>
+              <Radio.Group value={exportRangeType} onChange={(e) => setExportRangeType(e.target.value)}>
+                <Radio.Button value="all">全部</Radio.Button>
+                <Radio.Button value="single_date">單日</Radio.Button>
+                <Radio.Button value="date_range">日期區間</Radio.Button>
+                <Radio.Button value="starred">星標</Radio.Button>
+                <Radio.Button value="collection">收藏夾</Radio.Button>
+              </Radio.Group>
+            </div>
+            {exportRangeType === "single_date" && (
+              <div style={{ marginTop: 8 }}>
+                <DatePicker
+                  value={exportSingleDate ? dayjs(exportSingleDate) : null}
+                  onChange={(d) => setExportSingleDate(d ? d.format("YYYY-MM-DD") : null)}
+                />
+              </div>
+            )}
+            {exportRangeType === "date_range" && (
+              <div style={{ marginTop: 8 }}>
+                <DatePicker.RangePicker
+                  value={exportDateRange ? [dayjs(exportDateRange[0]), dayjs(exportDateRange[1])] : null}
+                  onChange={(dates: [Dayjs | null, Dayjs | null] | null) => {
+                    if (dates && dates[0] && dates[1]) {
+                      setExportDateRange([dates[0].format("YYYY-MM-DD"), dates[1].format("YYYY-MM-DD")]);
+                    } else {
+                      setExportDateRange(null);
+                    }
+                  }}
+                />
+              </div>
+            )}
+            {exportRangeType === "collection" && (
+              <div style={{ marginTop: 8 }}>
+                <Select
+                  style={{ width: "100%" }}
+                  value={exportCollectionId ?? undefined}
+                  onChange={setExportCollectionId}
+                  placeholder="選收藏夾"
+                  options={collections.map((c) => ({ label: `${c.name} (${c.item_count})`, value: c.id }))}
+                />
+              </div>
+            )}
+          </div>
+
+          <div>
+            <Text strong>包含內容</Text>
+            <div style={{ marginTop: 6 }}>
+              <Checkbox.Group
+                value={exportParts}
+                onChange={(v) => setExportParts(v as DailyItemType[])}
+                options={[
+                  { label: "Part 1 用法更正", value: "correction" },
+                  { label: "Part 2 字彙整理", value: "vocab" },
+                  { label: "Part 3 常見語句", value: "phrase" },
+                  { label: "Part 4 記下來的事項", value: "memo" },
+                ]}
+              />
+            </div>
+          </div>
+
+          <div>
+            <Text strong>排序方式</Text>
+            <div style={{ marginTop: 6 }}>
+              <Radio.Group value={exportGroupBy} onChange={(e) => setExportGroupBy(e.target.value)}>
+                <Radio.Button value="date">依日期分組</Radio.Button>
+                <Radio.Button value="type">依類型分組</Radio.Button>
+              </Radio.Group>
+              <div style={{ marginTop: 4 }}>
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  {exportGroupBy === "date"
+                    ? "每個日期是一個段落，內含當日的各 Part 內容"
+                    : "每個 Part 是一個段落，內含所有日期的內容"}
+                </Text>
+              </div>
+            </div>
+          </div>
         </Space>
       </Modal>
 

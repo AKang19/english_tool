@@ -180,6 +180,23 @@ class CollectionItem(Base):
     collection: Mapped["Collection"] = relationship("Collection", back_populates="items")
 
 
+class QuizAttempt(Base):
+    __tablename__ = "quiz_attempts"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    item_type: Mapped[str] = mapped_column(String(16), nullable=False)  # correction / vocab / phrase
+    item_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    direction: Mapped[str | None] = mapped_column(String(16), nullable=True)  # en_to_zh / zh_to_en / null for correction
+    prompt: Mapped[str] = mapped_column(Text, nullable=False)
+    expected_answer: Mapped[str] = mapped_column(Text, nullable=False)
+    user_answer: Mapped[str] = mapped_column(Text, nullable=False)
+    result: Mapped[str] = mapped_column(String(16), nullable=False)  # correct / wrong / unsure
+    graded_by: Mapped[str] = mapped_column(String(8), nullable=False)  # self / llm
+    llm_feedback: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class GeneratedFile(Base):
     __tablename__ = "generated_files"
 

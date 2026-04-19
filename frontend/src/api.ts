@@ -522,4 +522,115 @@ export async function listCollectionItems<T extends "correction" | "vocab" | "ph
   return res.data;
 }
 
+// --- Quiz ---
+
+export type QuizItemType = "correction" | "vocab" | "phrase";
+export type QuizDirection = "en_to_zh" | "zh_to_en";
+export type QuizGradingMode = "self" | "llm";
+export type QuizResult = "correct" | "wrong" | "unsure";
+
+export interface QuizRange {
+  type: "all" | "starred" | "collection" | "date_range";
+  collection_id?: string;
+  date_from?: string;
+  date_to?: string;
+}
+
+export interface QuizQuestion {
+  item_id: string;
+  item_type: QuizItemType;
+  direction: QuizDirection | null;
+  prompt: string;
+  expected: string;
+  note_id: string;
+  note_date: string;
+  note_title: string;
+}
+
+export async function sampleQuiz(params: {
+  item_type: QuizItemType;
+  count: number;
+  range: QuizRange;
+  direction?: "random" | QuizDirection;
+}): Promise<{ questions: QuizQuestion[] }> {
+  const res = await api.post("/quiz/sample", params);
+  return res.data;
+}
+
+export async function gradeQuiz(params: {
+  item_type: QuizItemType;
+  item_id: string;
+  direction: QuizDirection | null;
+  prompt: string;
+  expected: string;
+  user_answer: string;
+  grading_mode: QuizGradingMode;
+  self_result?: QuizResult;
+}): Promise<{ result: QuizResult; feedback: string | null; expected: string; attempt_id: string }> {
+  const res = await api.post("/quiz/grade", params);
+  return res.data;
+}
+
+export interface QuizStats {
+  total_attempts: number;
+  correct: number;
+  wrong: number;
+  unsure: number;
+  last_attempt_at: string | null;
+}
+
+export async function getQuizStats(itemType?: QuizItemType): Promise<QuizStats> {
+  const res = await api.get("/quiz/stats", { params: { item_type: itemType } });
+  return res.data;
+}
+
+export interface QuizAttempt {
+  id: string;
+  item_type: QuizItemType;
+  item_id: string;
+  direction: QuizDirection | null;
+  prompt: string;
+  expected_answer: string;
+  user_answer: string;
+  result: QuizResult;
+  graded_by: QuizGradingMode;
+  llm_feedback: string | null;
+  created_at: string;
+}
+
+export async function listQuizAttempts(params: {
+  item_type?: QuizItemType;
+  result?: QuizResult;
+  date_from?: string;
+  date_to?: string;
+  limit?: number;
+  offset?: number;
+} = {}): Promise<QuizAttempt[]> {
+  const res = await api.get("/quiz/attempts", { params });
+  return res.data;
+}
+
+// --- Daily Notes export ---
+
+export type ExportFormat = "csv" | "pdf";
+export type ExportRangeType = "all" | "date_range" | "collection" | "starred" | "single_date";
+export type ExportGroupBy = "date" | "type";
+
+export async function exportDailyNotes(params: {
+  format: ExportFormat;
+  parts: string;
+  range_type: ExportRangeType;
+  date_from?: string;
+  date_to?: string;
+  collection_id?: string;
+  group_by: ExportGroupBy;
+}): Promise<{ blob: Blob; filename: string }> {
+  const res = await api.get("/daily-notes/export", { params, responseType: "blob" });
+  const cd = res.headers["content-disposition"] || "";
+  let filename = `daily_notes.${params.format}`;
+  const m = cd.match(/filename\*=UTF-8''([^;]+)/);
+  if (m) filename = decodeURIComponent(m[1]);
+  return { blob: new Blob([res.data]), filename };
+}
+
 export default api;
